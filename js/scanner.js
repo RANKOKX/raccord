@@ -1,11 +1,11 @@
 // Vue « monitor » : la caméra lit les QR codes et en déduit la place de chaque écran.
 
 import { base } from './base.js';
-import { E, projeter, passerEn, surChangement } from './etat.js';
+import { E, projeter, passerEn, surChangement, accueillir, MESSAGES_ACCUEIL } from './etat.js';
 import { placer, recaler, homographie, appliquerH, coinsQR, coinsEcran } from './geometrie.js';
 import { couleurDe } from './mur.js';
 import { LETTRES } from './ecran.js';
-import { h, dire, garderAllume } from './outils.js';
+import { h, dire, garderAllume, estCodeInvite } from './outils.js';
 
 const MAX_VUES = 36;
 
@@ -61,7 +61,17 @@ export function creerScanner(hote, { surFin }) {
     dessiner(vw, vh);
   }
 
+  // Un écran invité jamais vu entre dans le mur dès que son QR code est lu
+  const essais = {};
+  async function inviter(code) {
+    if (essais[code] > performance.now()) return;
+    essais[code] = performance.now() + 6000;
+    const r = await accueillir(code); if (!vivant) return;
+    if (r === 'ok') dire(`Écran invité ${code} ajouté.`); else dire(MESSAGES_ACCUEIL[r](code), true);
+  }
+
   function recevoir(codes) {
+    for (const c of codes) if (!E.appareils[c.id] && estCodeInvite(c.id)) inviter(c.id);
     const w = cap.width, ici = {};
     for (const c of codes) if (E.appareils[c.id]?.geo && E.appareils[c.id].place) ici[c.id] = c.pts.map(([x, y]) => [x / w, y / w]);
     const ids = Object.keys(ici);
@@ -118,7 +128,7 @@ export function creerScanner(hote, { surFin }) {
     if (panne) return;
     const c = cibles(), reste = c.filter(([id]) => !scannes[id]);
     let t;
-    if (!c.length) t = 'Ouvre d’abord le site sur les autres appareils et choisis « Écran ».';
+    if (!c.length) t = 'Vise le QR code d’un écran, connecté ou invité.';
     else if (!ids.length) t = Object.keys(scannes).length ? 'Vise un écran déjà placé avec son voisin.' : 'Vise les QR codes, deux écrans à la fois au minimum.';
     else if (!reste.length) t = 'Tous les écrans sont placés. Tu peux terminer.';
     else if (ids.length === 1 && c.length > 1) t = `Écran ${E.appareils[ids[0]].num} vu. Recule pour en avoir un deuxième dans l’image.`;

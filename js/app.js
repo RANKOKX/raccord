@@ -1,12 +1,12 @@
 // Point de départ : connexion, choix du rôle, affichage de la bonne vue.
 
-import { compte, demarrerBase, configuree, configSansBase, essai } from './base.js';
+import { compte, invites, demarrerBase, configuree, configSansBase, essai } from './base.js';
 import { E, ouvrirEtat, prendreRole, surChangement } from './etat.js';
-import { creerEcran } from './ecran.js';
+import { creerEcran, creerAttente } from './ecran.js';
 import { creerRegie } from './regie.js';
 import { calculerMur } from './mur.js';
 import { sceneDe, reglagesDe, POLICE } from './scenes.js';
-import { h, dire, idFenetre } from './outils.js';
+import { h, dire, idFenetre, nouveauCode, typeAppareil } from './outils.js';
 
 const racine = document.getElementById('app');
 let vues = [];
@@ -22,8 +22,8 @@ const ERREURS = {
   'auth/popup-blocked': () => 'Le navigateur a bloqué la fenêtre Google. Autorise les fenêtres pour ce site et réessaie.',
   'auth/network-request-failed': () => 'Pas de réseau. Vérifie la connexion internet et réessaie.',
 };
-addEventListener('raccord-refus', () => panneBase());
-addEventListener('unhandledrejection', (e) => { if (/permission[_ ]denied/i.test(e.reason?.message || e.reason?.code || '')) panneBase(); });
+addEventListener('raccord-refus', () => { if (!E.invite) panneBase(); }); // un invité retiré du mur perd l'accès : c'est normal
+addEventListener('unhandledrejection', (e) => { if (!E.invite && /permission[_ ]denied/i.test(e.reason?.message || e.reason?.code || '')) panneBase(); });
 let pannePublee = false;
 function panneBase() { if (pannePublee) return; pannePublee = true; nettoyer(); accueil(h('h1', {}, 'La base refuse l’accès'), h('p', {}, 'Les règles de sécurité ne sont pas publiées. Dans Firebase, ouvre Realtime Database, onglet Règles, colle le contenu de database.rules.json puis clique sur Publier (TUTO.md, étape 4).'), h('button.principal', { onclick: () => location.reload() }, 'Réessayer')); }
 
@@ -53,14 +53,16 @@ function accueil(...contenu) {
 function pageConnexion() {
   nettoyer();
   const erreur = h('p.erreur-texte', { role: 'alert', hidden: true });
-  const b = h('button.principal.google', { onclick: async () => {
-    b.disabled = true; erreur.hidden = true;
-    try { await compte.connecter(); } catch (e) {
-      if (!['auth/popup-closed-by-user', 'auth/cancelled-popup-request'].includes(e.code)) { console.error(e); erreur.textContent = ERREURS[e.code]?.() || `La connexion a échoué (${e.code || e.message}).`; erreur.hidden = false; }
+  const tenter = (f, siInterdit) => async () => {
+    b.disabled = i.disabled = true; erreur.hidden = true;
+    try { await f(); } catch (e) {
+      if (!['auth/popup-closed-by-user', 'auth/cancelled-popup-request'].includes(e.code)) { console.error(e); erreur.textContent = (['auth/operation-not-allowed', 'auth/admin-restricted-operation'].includes(e.code) ? siInterdit : ERREURS[e.code]?.()) || `La connexion a échoué (${e.code || e.message}).`; erreur.hidden = false; }
     }
-    b.disabled = false;
-  } }, 'Se connecter avec Google');
-  accueil(h('h1', {}, 'Raccord'), h('p.grand', {}, 'Tous tes appareils, un seul écran.'), h('p', {}, 'Connecte chaque appareil avec le même compte Google.'), b, erreur);
+    b.disabled = i.disabled = false;
+  };
+  const b = h('button.principal.google', { onclick: tenter(compte.connecter, ERREURS['auth/operation-not-allowed']()) }, essai ? 'Continuer avec un compte d’essai' : 'Se connecter avec Google');
+  const i = h('button.invite', { onclick: tenter(invites.entrer, 'Le mode invité n’est pas activé dans Firebase : active « Anonyme » dans les modes de connexion (TUTO.md, étape 3).') }, 'Continuer en tant qu’invité');
+  accueil(h('h1', {}, 'Raccord'), h('p.grand', {}, 'Tous tes appareils, un seul écran.'), h('div.entrees', {}, b, h('small', {}, 'Pour diriger les écrans, ou en être un.'), i, h('small', {}, 'Sans compte : cet appareil devient un écran, à faire scanner par le maître.')), erreur);
 }
 
 function pageConfig() {
@@ -86,14 +88,39 @@ function pageRoles(utilisateur) {
     h('p.compte', {}, essai ? 'Mode essai : ouvre d’autres fenêtres de cette page.' : utilisateur.email, ' ', h('button.lien', { onclick: () => compte.deconnecter() }, essai ? 'Quitter' : 'Se déconnecter')));
 }
 
+// --- Invité : un écran sans compte Google ----------------------------------------------
+
+let partir = false;
+async function parcoursInvite(place) {
+  nettoyer(); racine.append(h('p.attente', {}, 'Chargement…'));
+  const garde = memoire('raccord-invites') || {};
+  let code = garde[place], ok = false;
+  try {
+    for (let n = 0; n < 6 && !ok; n++) { if (!code || n) code = nouveauCode(); ok = await invites.reserver(code, typeAppareil()); } // code déjà pris : on en tire un autre
+  } catch (e) { console.error(e); }
+  if (!ok) { E.invite = false; return panneBase(); }
+  garde[place] = code; memoire('raccord-invites', garde);
+  quitterInvite = async () => { partir = true; await invites.quitter(code); const g = memoire('raccord-invites') || {}; delete g[place]; memoire('raccord-invites', g); await compte.deconnecter(); };
+  nettoyer(); vues.push(creerAttente(racine, { code, surMenu: quitterInvite }));
+  let mur = null;
+  invites.suivre(code, (m) => {
+    if (partir) return;
+    if (!m) { if (mur) location.reload(); return; } // le maître a retiré cet écran
+    if (mur) return; mur = m;
+    invites.rejoindre(m); ouvrirEtat(code, true);
+    const stop = surChangement(() => { if (E.pret && E.appareils[code]) { stop(); lancer('ecran', true); } });
+  });
+}
+let quitterInvite = null;
+
 let utilisateurActuel = null;
 async function lancer(role, place, onglet) {
-  nettoyer(); memoire('raccord-role-' + E.moi, { role, place });
+  nettoyer(); if (!E.invite) memoire('raccord-role-' + E.moi, { role, place });
   try { await Promise.race([prendreRole(role, place), new Promise((_, r) => setTimeout(() => r(new Error('attente')), 12000))]); }
   catch (e) { if (pannePublee) return; if (e.message !== 'attente') console.error(e); dire('La base ne répond pas. Vérifie le réseau et la ligne databaseURL.', true); }
   if (pannePublee) return;
   const changerRole = (r) => { if (typeof r === 'string') return lancer(r, r === 'maitre' && !!memoire('raccord-maitre-place')); memoire('raccord-role-' + E.moi, null); pageRoles(utilisateurActuel); };
-  if (role === 'ecran') { vues.push(creerEcran(racine, { surMenu: () => changerRole(), texteMenu: 'Changer de rôle' })); return; }
+  if (role === 'ecran') { vues.push(creerEcran(racine, E.invite ? { surMenu: quitterInvite, texteMenu: 'Quitter' } : { surMenu: () => changerRole(), texteMenu: 'Changer de rôle' })); return; }
   if (!place) { vues.push(creerRegie(racine, { role, onglet, changerRole })); return; }
 
   // Maître qui est aussi un écran : la régie se pose par-dessus et se referme
@@ -114,12 +141,13 @@ document.fonts?.load(`800 20px ${POLICE}`); document.fonts?.load(`600 20px ${POL
 
 if (!essai && (!configuree || configSansBase)) pageConfig();
 else {
-  const id = await idFenetre();
+  const { id, place } = await idFenetre();
   try { await demarrerBase(); } catch (e) { console.error(e); accueil(h('h1', {}, 'Raccord'), h('p', {}, 'Firebase n’a pas pu démarrer. Vérifie firebase-config.js : guillemets, virgules, et la ligne databaseURL.')); throw e; }
   let ouvert = false;
   compte.surveiller((u) => {
     if (!u) return pageConnexion();
     if (ouvert) return; ouvert = true; utilisateurActuel = u;
+    if (u.invite) return parcoursInvite(place);
     nettoyer(); racine.append(h('p.attente', {}, 'Chargement…'));
     const lent = setTimeout(() => dire('La base ne répond pas. Vérifie le réseau et la ligne databaseURL de firebase-config.js.', true), 10000);
     ouvrirEtat(id);

@@ -1,13 +1,13 @@
 // L'état partagé du mur, tenu à jour en direct, et les actions qui le modifient.
 
-import { base } from './base.js';
+import { base, invites } from './base.js';
 import { calculerMur } from './mur.js';
 import { sceneDe, reglagesDe } from './scenes.js';
-import { typeAppareil } from './outils.js';
+import { typeAppareil, estCodeInvite } from './outils.js';
 
 export const E = {
   moi: null, appareils: {}, positions: {}, projection: null, reglages: {}, mode: 'placement',
-  maitre: null, vus: {}, touches: {}, medias: {}, appel: {}, connecte: false, pret: false,
+  maitre: null, vus: {}, touches: {}, medias: {}, appel: {}, connecte: false, pret: false, invite: false,
   mur: calculerMur({}, {}),
 };
 const auditeurs = new Set();
@@ -15,8 +15,8 @@ export const surChangement = (cb) => { auditeurs.add(cb); return () => auditeurs
 let prevu = false;
 const annoncer = () => { if (prevu) return; prevu = true; queueMicrotask(() => { prevu = false; for (const cb of [...auditeurs]) cb(); }); };
 
-export function ouvrirEtat(id) {
-  E.moi = id;
+export function ouvrirEtat(id, invite = false) {
+  E.moi = id; E.invite = invite;
   const cles = ['appareils', 'positions', 'projection', 'reglages', 'mode', 'maitre', 'vus', 'touches', 'medias', 'appel'];
   let restent = cles.length;
   for (const c of cles) {
@@ -25,7 +25,7 @@ export function ouvrirEtat(id) {
       E[c] = v ?? (c === 'projection' || c === 'maitre' ? null : c === 'mode' ? 'placement' : {});
       if (c === 'positions' || c === 'appareils') E.mur = calculerMur(E.positions, E.appareils);
       // Une vieille connexion qui expire peut nous déclarer absents à tort : on se signale à nouveau
-      if (c === 'appareils' && present && E.connecte && !E.appareils[id]?.enLigne) base.modifier(`appareils/${id}`, { ...mesInfos, enLigne: true });
+      if (c === 'appareils' && present && E.connecte && !E.appareils[id]?.enLigne && (!invite || E.appareils[id])) base.modifier(`appareils/${id}`, { ...mesInfos, enLigne: true });
       if (premier) { premier = false; if (!--restent) E.pret = true; }
       annoncer();
     });
@@ -40,6 +40,10 @@ export const monAppareil = () => E.appareils[E.moi];
 
 export async function prendreRole(role, place) {
   mesInfos = { ...mesInfos, type: typeAppareil(), role, place };
+  if (E.invite) { // numéro et nom sont donnés par le maître
+    if (!present) { present = true; base.presence(E.moi, () => mesInfos); }
+    return base.modifier(`appareils/${E.moi}`, { ...mesInfos, enLigne: true });
+  }
   if (place) {
     const n = await base.transaction('numeros', (t) => {
       t = t || {};
@@ -66,7 +70,37 @@ export function annoncerGeometrie(g) {
 
 export const renommer = (id, nom) => { if (id === E.moi) mesInfos.nom = nom; return base.modifier(`appareils/${id}`, { nom }); };
 export const faireSigne = (id) => base.ecrire(`appel/${id}`, base.maintenant());
-export async function oublier(id) { await base.effacer(`positions/${id}`); await liberer(id); await base.effacer(`appareils/${id}`); }
+export async function oublier(id) {
+  const invite = E.appareils[id]?.invite;
+  if (invite) { await invites.renvoyer(id, invite); await liberer(id); return; }
+  await base.effacer(`positions/${id}`); await liberer(id); await base.effacer(`appareils/${id}`);
+}
+
+/** Fait entrer un écran invité dans le mur. Renvoie 'ok', 'introuvable', 'pris' ou 'refus'. */
+let file = Promise.resolve();
+export const accueillir = (code) => (file = file.then(() => accueillirUn(code)).catch((e) => { console.error(e); return 'refus'; }));
+async function accueillirUn(code) {
+  const v = await invites.chercher(code);
+  if (!v) return 'introuvable';
+  if (v.pris) return 'pris';
+  if (E.appareils[code]) return 'ok';
+  const n = await base.transaction('numeros', (t) => {
+    t = t || {};
+    // Les numéros des invités partis redeviennent libres
+    for (const k in t) if (estCodeInvite(t[k]) && t[k] !== code && !E.appareils[t[k]]) delete t[k];
+    if (Object.values(t).includes(code)) return t;
+    let i = 1; while (t[`n${i}`]) i++;
+    t[`n${i}`] = code; return t;
+  });
+  const num = +Object.keys(n).find((k) => n[k] === code).slice(1), type = v.type || 'Appareil';
+  await invites.prendre(code, v.uid, { num, nom: `${type} ${code}`, type, role: 'ecran', place: true, invite: v.uid, enLigne: true });
+  return 'ok';
+}
+export const MESSAGES_ACCUEIL = {
+  introuvable: (c) => `Le code ${c} n’existe pas. Vérifie qu’il est bien affiché sur l’écran invité.`,
+  pris: (c) => `L’écran ${c} appartient déjà à un autre mur.`,
+  refus: () => 'La base refuse les invités. Republie les règles de database.rules.json dans Firebase (TUTO.md, étape 4).',
+};
 
 // --- Projection -----------------------------------------------------------------------
 
@@ -98,7 +132,7 @@ export function aProjeter() {
 
 export function toucher(x, y, couleur) {
   toucher.n = ((toucher.n || 0) + 1) % 4;
-  base.ecrire(`touches/${E.moi}_${toucher.n}`, { x, y, t: base.maintenant(), c: couleur });
+  base.ecrire(`touches/${E.moi}/${toucher.n}`, { x, y, t: base.maintenant(), c: couleur });
 }
 
 // --- Images et vidéos -----------------------------------------------------------------

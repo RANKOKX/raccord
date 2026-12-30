@@ -27,6 +27,17 @@ export const compte = {
   connecter: () => moteur.connecter(),
   deconnecter: () => moteur.deconnecter(),
 };
+/** Écrans invités : ils existent sous invites/<code> jusqu'à ce qu'un maître les prenne dans son mur. */
+export const invites = {
+  entrer: () => moteur.entrerInvite(),
+  reserver: (code, type) => moteur.reserver(code, type),
+  suivre: (code, cb) => moteur.suivre(code, cb),
+  rejoindre: (mur) => moteur.rejoindre(mur),
+  quitter: (code) => moteur.quitter(code),
+  chercher: (code) => moteur.chercher(code),
+  prendre: (code, invite, fiche) => moteur.prendre(code, invite, fiche),
+  renvoyer: (code, invite) => moteur.renvoyer(code, invite),
+};
 
 export async function demarrerBase() {
   moteur = essai ? moteurLocal() : await moteurFirebase();
@@ -42,19 +53,40 @@ async function moteurFirebase() {
   const auth = A.getAuth(app);
   auth.languageCode = 'fr';
   const db = D.getDatabase(app);
-  let uid = null;
-  const R = (chemin) => D.ref(db, `murs/${uid}/${chemin}`);
+  let uid = null, murRejoint = null;
+  const R = (chemin) => D.ref(db, `murs/${murRejoint || uid}/${chemin}`), racine = (chemin) => D.ref(db, chemin);
+  // Lecture unique : passe par le même canal que les écoutes en direct
+  const lireUneFois = (ref) => new Promise((ok, non) => D.onValue(ref, ok, non, { onlyOnce: true }));
   const m = {
     decalage: 0,
-    surveiller: (cb) => A.onAuthStateChanged(auth, (u) => { uid = u?.uid || null; cb(u && { nom: u.displayName || u.email, email: u.email, photo: u.photoURL }); }),
+    surveiller: (cb) => A.onAuthStateChanged(auth, (u) => { uid = u?.uid || null; cb(u && { nom: u.displayName || u.email, email: u.email, invite: u.isAnonymous }); }),
+    entrerInvite: () => A.signInAnonymously(auth),
     connecter() {
       const g = new A.GoogleAuthProvider();
       g.setCustomParameters({ prompt: 'select_account' });
       return A.signInWithPopup(auth, g);
     },
     deconnecter: async () => { D.goOffline(db); await A.signOut(auth); location.reload(); },
+    // --- Côté invité
+    async reserver(code, type) {
+      try { await D.update(racine(`invites/${code}`), { uid, type }); return true; } catch (e) { if (/permission/i.test(e.message)) return false; throw e; }
+    },
+    suivre: (code, cb) => D.onValue(racine(`invites/${code}/mur`), (s) => cb(s.val()), () => cb(null)),
+    rejoindre: (mur) => { murRejoint = mur; },
+    async quitter(code) {
+      if (murRejoint) await D.set(R(`appareils/${code}`), null).catch(() => {});
+      await D.set(racine(`invites/${code}`), null).catch(() => {});
+    },
+    // --- Côté maître ou monitor
+    async chercher(code) {
+      const v = (await lireUneFois(racine(`invites/${code}`))).val();
+      return v && { uid: v.uid, type: v.type, pris: !!v.mur && v.mur !== uid };
+    },
+    // En une seule écriture : l'invité reçoit l'accès au moment même où il est prévenu
+    prendre: (code, invite, fiche) => D.update(D.ref(db), { [`invites/${code}/mur`]: uid, [`murs/${uid}/invites/${invite}/${code}`]: true, [`murs/${uid}/appareils/${code}`]: fiche }),
+    renvoyer: (code, invite) => D.update(D.ref(db), { [`invites/${code}/mur`]: null, [`murs/${uid}/invites/${invite}/${code}`]: null, [`murs/${uid}/appareils/${code}`]: null, [`murs/${uid}/positions/${code}`]: null }),
     ecouter: (chemin, cb) => D.onValue(R(chemin), (s) => cb(s.val()), (e) => window.dispatchEvent(new CustomEvent('raccord-refus', { detail: e }))),
-    lire: async (chemin) => (await D.get(R(chemin))).val(),
+    lire: async (chemin) => (await lireUneFois(R(chemin))).val(),
     ecrire: (chemin, v) => D.set(R(chemin), v),
     modifier: (chemin, v) => D.update(R(chemin), v),
     transaction: async (chemin, f) => (await D.runTransaction(R(chemin), f)).snapshot.val(),
@@ -79,7 +111,7 @@ async function moteurFirebase() {
         const t0 = Date.now();
         await D.set(R(`horloge/${id}`), D.serverTimestamp());
         const t1 = Date.now();
-        const serveur = (await D.get(R(`horloge/${id}`))).val();
+        const serveur = (await lireUneFois(R(`horloge/${id}`))).val();
         if (t1 - t0 < meilleur.rtt) meilleur = { rtt: t1 - t0, decalage: serveur - (t0 + t1) / 2 };
       }
       m.decalage = meilleur.decalage; m.rtt = meilleur.rtt;
@@ -108,8 +140,18 @@ function moteurLocal() {
   const changer = (f) => { const o = tout(); f(o); localStorage.setItem(CLE, JSON.stringify(o)); canal.postMessage(1); queueMicrotask(prevenir); };
   return {
     decalage: 0,
-    surveiller: (cb) => { setTimeout(() => cb({ nom: 'Essai sur cet ordinateur', email: '' }), 0); },
-    connecter: async () => {}, deconnecter: async () => { location.href = location.pathname; },
+    surveiller(cb) {
+      const dire = () => { const r = sessionStorage.getItem('raccord-essai-compte'); cb(r && { nom: 'Essai', email: '', invite: r === 'invite' }); };
+      this.entrer = (r) => { sessionStorage.setItem('raccord-essai-compte', r); dire(); }; setTimeout(dire, 0);
+    },
+    async connecter() { this.entrer('compte'); }, async entrerInvite() { this.entrer('invite'); },
+    deconnecter: async () => { sessionStorage.removeItem('raccord-essai-compte'); location.reload(); },
+    async reserver(code, type) { changer((o) => { poser(o, `invitesLibres/${code}/uid`, 'essai'); poser(o, `invitesLibres/${code}/type`, type); }); return true; },
+    suivre(code, cb) { return this.ecouter(`invitesLibres/${code}/mur`, cb); }, rejoindre() {},
+    async quitter(code) { changer((o) => { poser(o, `appareils/${code}`, null); poser(o, `invitesLibres/${code}`, null); }); },
+    chercher: async (code) => lire(tout(), `invitesLibres/${code}`),
+    prendre: async (code, _, fiche) => changer((o) => { poser(o, `appareils/${code}`, fiche); poser(o, `invitesLibres/${code}/mur`, 'essai'); }),
+    renvoyer: async (code) => changer((o) => { poser(o, `invitesLibres/${code}/mur`, null); poser(o, `appareils/${code}`, null); poser(o, `positions/${code}`, null); }),
     ecouter(chemin, cb) { const a = { chemin, cb, j: undefined }; abonnes.add(a); queueMicrotask(prevenir); return () => abonnes.delete(a); },
     lire: async (c) => lire(tout(), c),
     ecrire: async (c, v) => changer((o) => poser(o, c, v)),

@@ -37,12 +37,18 @@ export function typeAppareil() {
   return 'Appareil';
 }
 
+const LETTRES_CODE = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; // sans I ni O, trop proches de 1 et 0
+const tirer = (liste, n) => Array.from(crypto.getRandomValues(new Uint32Array(n)), (v) => liste[v % liste.length]).join('');
+/** Code d'un écran invité : 3 lettres et 2 chiffres au hasard. */
+export const nouveauCode = () => tirer(LETTRES_CODE, 3) + tirer('0123456789', 2);
+export const estCodeInvite = (t) => /^[A-Z]{3}[0-9]{2}$/.test(t);
+
 /** Identifiant propre à cette fenêtre : deux fenêtres ouvertes = deux écrans différents. */
 export async function idFenetre() {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const nouveau = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => alphabet[b % 32]).join('');
   let ids; try { ids = JSON.parse(localStorage.getItem('raccord-ids')) || []; } catch { ids = []; }
-  const garder = (i) => { if (!ids[i]) { ids[i] = nouveau(); try { localStorage.setItem('raccord-ids', JSON.stringify(ids)); } catch { /* navigation privée */ } } try { sessionStorage.setItem('raccord-place', i); } catch { /* idem */ } return ids[i]; };
+  const garder = (i) => { if (!ids[i]) { ids[i] = nouveau(); try { localStorage.setItem('raccord-ids', JSON.stringify(ids)); } catch { /* navigation privée */ } } try { sessionStorage.setItem('raccord-place', i); } catch { /* idem */ } return { place: i, id: ids[i] }; };
   if (!navigator.locks) return garder(0);
   const prendre = (i, attente) => new Promise((ok) => {
     const arret = attente ? AbortSignal.timeout(attente) : undefined;

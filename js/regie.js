@@ -1,12 +1,12 @@
 // La régie : ce que voient le monitor et le maître. Onglets Scanner, Projeter, Plan, Appareils.
 
 import { base } from './base.js';
-import { E, surChangement, projeter, projeterSuite, mettreNoir, mettrePause, recommencer, regler, passerEn, renommer, faireSigne, oublier, prendreRole, ajouterImage, supprimerImage, SUITE_DEFAUT } from './etat.js';
+import { E, surChangement, projeter, projeterSuite, mettreNoir, mettrePause, recommencer, regler, passerEn, renommer, faireSigne, oublier, prendreRole, ajouterImage, supprimerImage, accueillir, MESSAGES_ACCUEIL, SUITE_DEFAUT } from './etat.js';
 import { SCENES, sceneDe, reglagesDe } from './scenes.js';
 import { calculerMur, couleurDe } from './mur.js';
 import { creerPlan, rangerEnLigne, tournerMur } from './plan.js';
 import { creerScanner } from './scanner.js';
-import { h, dire } from './outils.js';
+import { h, dire, estCodeInvite } from './outils.js';
 
 const ONGLETS = { scanner: 'Scanner', projeter: 'Projeter', plan: 'Plan', appareils: 'Appareils' };
 
@@ -134,15 +134,23 @@ export function creerRegie(hote, { role, onglet, fermer, changerRole }) {
 
   // --- Appareils
   function vAppareils() {
-    const l = h('ul.appareils'); contenu.append(h('div.bloc.large', {}, h('h2', {}, 'Appareils reliés à ton compte'), l));
+    const l = h('ul.appareils'), code = h('input', { type: 'text', maxLength: 5, placeholder: 'KTM47', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', 'aria-label': 'Code de l’écran invité' });
+    const ajouter = async (ev) => {
+      ev.preventDefault(); const c = code.value.trim().toUpperCase();
+      if (!estCodeInvite(c)) return dire('Un code invité a 3 lettres puis 2 chiffres, par exemple KTM47.', true);
+      const r = await accueillir(c);
+      if (r === 'ok') { code.value = ''; dire(`Écran invité ${c} ajouté.`); } else dire(MESSAGES_ACCUEIL[r](c), true);
+    };
+    contenu.append(h('div.bloc.large', {}, h('h2', {}, 'Appareils de ton mur'), l),
+      h('form.bloc', { onsubmit: ajouter }, h('h2', {}, 'Ajouter un écran invité'), h('p', {}, 'Scanne son QR code, ou écris ici le code affiché dessous.'), h('div.rangee.saisie-code', {}, code, h('button.principal', { type: 'submit' }, 'Ajouter'))));
     let cle = '';
     suivre(() => {
       const c = JSON.stringify([E.appareils, E.maitre, Object.keys(E.positions)]); if (c === cle || l.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return; cle = c;
       l.replaceChildren(...Object.entries(E.appareils).sort((a, b) => (!!b[1].enLigne - !!a[1].enLigne) || (a[1].num || 99) - (b[1].num || 99)).map(([id, a]) => h('li' + (a.enLigne ? '' : '.absent'), {},
         h('span.pastille', { style: { '--c': a.num ? couleurDe(a.num) : 'var(--trait)' } }, a.num ? String(a.num) : ''),
         h('div', {}, h('input', { value: a.nom || '', maxLength: 24, 'aria-label': 'Nom de l’appareil', onchange: (ev) => renommer(id, ev.target.value.trim() || a.type) }),
-          h('small', {}, [id === E.moi ? 'Cet appareil' : a.type, E.maitre === id ? 'maître' : a.role === 'monitor' ? 'monitor' : 'écran', a.place && (E.positions[id] ? 'placé' : 'sans place'), !a.enLigne && 'hors ligne'].filter(Boolean).join(', '))),
-        a.enLigne ? a.num && h('button', { onclick: () => faireSigne(id) }, 'Faire signe') : h('button', { onclick: () => oublier(id) }, 'Oublier'))));
+          h('small', {}, [id === E.moi ? 'Cet appareil' : a.type, E.maitre === id ? 'maître' : a.role === 'monitor' ? 'monitor' : a.invite ? 'écran invité' : 'écran', a.place && (E.positions[id] ? 'placé' : 'sans place'), !a.enLigne && 'hors ligne'].filter(Boolean).join(', '))),
+        h('div.actions', {}, a.enLigne && a.num && h('button', { onclick: () => faireSigne(id) }, 'Faire signe'), (a.invite || !a.enLigne) && h('button', { onclick: () => oublier(id) }, a.invite ? 'Retirer' : 'Oublier')))));
     });
     return null;
   }
