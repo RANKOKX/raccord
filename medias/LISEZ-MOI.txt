@@ -1,0 +1,2 @@
+Dépose ici les vidéos .mp4 à projeter (moins de 25 Mo si tu passes par le site de GitHub).
+Dans Raccord : Projeter, Vidéo, puis écris le nom exact du fichier, par exemple film.mp4
