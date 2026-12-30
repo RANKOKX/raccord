@@ -1,6 +1,6 @@
 # Raccord
 
-Plusieurs appareils, un seul écran. Chaque appareil ouvre le site avec le même compte Google et affiche un QR code. Un téléphone les scanne, le site calcule la place, l'inclinaison et la taille de chaque écran, puis une même animation s'étale sur l'ensemble.
+Plusieurs appareils, un seul écran. Chaque appareil ouvre le site, avec le même compte Google ou en invité, et affiche un QR code. Un téléphone les scanne, le site calcule la place, l'inclinaison et la taille de chaque écran, puis une même animation s'étale sur l'ensemble.
 
 **Pour l'installer, suis [TUTO.md](TUTO.md).**
 

@@ -2,10 +2,33 @@
   "rules": {
     ".read": false,
     ".write": false,
+    "invites": {
+      "$code": {
+        ".read": "auth != null && (auth.token.firebase.sign_in_provider !== 'anonymous' || data.child('uid').val() === auth.uid)",
+        ".write": "auth != null && (!data.exists() || data.child('uid').val() === auth.uid) && (!newData.exists() || newData.child('uid').val() === auth.uid)",
+        ".validate": "$code.matches(/^[A-Z][A-Z][A-Z][0-9][0-9]$/) && newData.child('uid').isString()",
+        "uid": { ".validate": "newData.isString()" },
+        "type": { ".validate": "newData.isString() && newData.val().length < 40" },
+        "mur": {
+          ".write": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous' && data.parent().child('uid').exists() && (!data.exists() || data.val() === auth.uid) && (!newData.exists() || newData.val() === auth.uid)",
+          ".validate": "newData.isString()"
+        },
+        "$autre": { ".validate": false }
+      }
+    },
     "murs": {
       "$uid": {
-        ".read": "auth != null && auth.uid === $uid",
+        ".read": "auth != null && (auth.uid === $uid || root.child('murs').child($uid).child('invites').child(auth.uid).exists())",
         ".write": "auth != null && auth.uid === $uid",
+        "appareils": {
+          "$id": { ".write": "auth != null && root.child('murs').child($uid).child('invites').child(auth.uid).child($id).exists()" }
+        },
+        "touches": {
+          "$id": { ".write": "auth != null && root.child('murs').child($uid).child('invites').child(auth.uid).child($id).exists()" }
+        },
+        "horloge": {
+          "$id": { ".write": "auth != null && root.child('murs').child($uid).child('invites').child(auth.uid).child($id).exists()" }
+        },
         "mediasDonnees": {
           "$id": { ".validate": "newData.isString() && newData.val().length < 1500000" }
         }

@@ -19,11 +19,12 @@ Les menus de Firebase changent parfois de place. Pour chaque étape il y a un li
 2. Surnom : `raccord`. Ne coche pas « Firebase Hosting ».
 3. Clique sur **Enregistrer l'application**. Un bloc `firebaseConfig` s'affiche : laisse cet onglet ouvert, on y revient à l'étape 5.
 
-## 3. Activer la connexion Google
+## 3. Activer la connexion Google et le mode invité
 
 1. Ouvre [Authentication](https://console.firebase.google.com/project/_/authentication/providers) (menu **Sécurité**, puis **Authentication**). Clique sur **Commencer** si c'est demandé.
 2. Onglet **Mode de connexion**, choisis **Google**, active-le, choisis ton adresse comme e-mail d'assistance, puis **Enregistrer**.
-3. Ouvre l'onglet [Paramètres](https://console.firebase.google.com/project/_/authentication/settings), rubrique **Domaines autorisés**, et clique sur **Ajouter un domaine** :
+3. Au même endroit, clique sur **Ajouter un fournisseur**, choisis **Anonyme**, active-le, puis **Enregistrer**. C'est ce qui permet le mode invité.
+4. Ouvre l'onglet [Paramètres](https://console.firebase.google.com/project/_/authentication/settings), rubrique **Domaines autorisés**, et clique sur **Ajouter un domaine** :
 
    ```
    rankokx.github.io
@@ -41,7 +42,7 @@ Attention, c'est **Realtime Database**, pas Firestore (celle de tes autres proje
 4. Choisis le **mode verrouillé**, puis **Activer**.
 5. Onglet **Règles** : efface tout, colle le contenu de `database.rules.json`, puis clique sur **Publier**.
 
-Ces règles font que chaque compte Google ne voit que ses propres écrans.
+Ces règles font que chaque compte Google ne voit que ses propres écrans. Un invité n'a accès qu'au mur du maître qui l'a ajouté, et ne peut rien y changer d'autre que son propre écran.
 
 ## 5. Remplir `firebase-config.js`
 
@@ -76,7 +77,10 @@ Ces clés peuvent être publiques : ce sont les règles de l'étape 4 qui protè
 | Android | Chrome, menu **⋮**, **Installer l'application** |
 | Mac, PC | Chrome ou Edge, icône d'installation dans la barre d'adresse |
 
-Ouvre l'application installée et connecte-toi **avec le même compte Google partout**.
+Ouvre l'application installée, puis choisis :
+
+- **Se connecter avec Google** sur le maître et sur le monitor, avec **le même compte** ;
+- **Continuer en tant qu'invité** sur les autres, si tu ne veux pas y mettre ton compte.
 
 Sur iPhone, l'installation est importante : c'est la seule façon d'avoir le vrai plein écran.
 
@@ -91,6 +95,8 @@ Sur iPhone, l'installation est importante : c'est la seule façon d'avoir le vra
 - **Maître** : il choisit ce qui est projeté. Coche « Le maître sert aussi d'écran » s'il doit prendre une place dans le mur.
 
 Chaque appareil retient son rôle et le reprend au prochain lancement.
+
+**Un invité est toujours un écran.** Il affiche un code unique, 3 lettres et 2 chiffres (par exemple `KTM47`), avec son QR code. Il rejoint ton mur dès que tu le scannes. Tu peux aussi taper son code dans l'onglet **Appareils**, puis le placer à la main dans **Plan**. Pour l'enlever : **Appareils**, **Retirer**.
 
 ### 2. Placer les écrans
 
@@ -125,8 +131,10 @@ Touche une animation : elle part sur tous les écrans. Ses réglages apparaissen
 | « Firebase ne connaît pas encore cette adresse » | Ajoute `rankokx.github.io` aux domaines autorisés (étape 3) |
 | « La base refuse l'accès » | Les règles ne sont pas publiées (étape 4) |
 | « La base ne répond pas » | L'adresse `databaseURL` est fausse, ou il n'y a pas de réseau |
+| « Le mode invité n'est pas activé » | Active « Anonyme » dans les modes de connexion (étape 3) |
+| « La base refuse les invités » | Republie les règles (étape 4) |
 | La fenêtre Google ne s'ouvre pas | Autorise les fenêtres surgissantes pour ce site |
-| Une télé refuse la connexion Google | Google bloque certains navigateurs de télé : branche plutôt un ordinateur en HDMI |
+| Une télé refuse la connexion Google | Choisis « Continuer en tant qu'invité » |
 | Un QR code n'est pas lu | Baisse un peu la luminosité de l'écran, évite les reflets, rapproche-toi |
 | Un écran est tourné ou décalé | L'appareil a pivoté : verrouille la rotation, puis rescanne-le |
 | La vidéo ne démarre pas sur iPhone | Désactive le mode économie d'énergie |

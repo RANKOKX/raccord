@@ -1,6 +1,6 @@
 // Le réseau d'abord : une mise à jour du dépôt est prise tout de suite.
 // Le cache prend le relais quand il n'y a pas de réseau.
-const CACHE = 'raccord-1';
+const CACHE = 'raccord-2';
 const FICHIERS = ['./', 'index.html', 'manifest.webmanifest', 'css/style.css', 'firebase-config.js',
   'js/app.js', 'js/base.js', 'js/ecran.js', 'js/etat.js', 'js/geometrie.js', 'js/lecteur-qr.js', 'js/mur.js', 'js/outils.js', 'js/plan.js', 'js/regie.js', 'js/scanner.js', 'js/scenes.js',
   'lib/bricolage.woff2', 'lib/firebase-app.js', 'lib/firebase-auth.js', 'lib/firebase-database.js', 'lib/qrcode.js', 'lib/zxing-lecteur.js', 'lib/zxing_reader.wasm',
